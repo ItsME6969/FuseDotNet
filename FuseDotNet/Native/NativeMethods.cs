@@ -22,7 +22,9 @@ internal static class NativeMethods
     public const UnmanagedType UnmanagedStringType = UnmanagedType.LPStr;
 #endif
 
-    private const string LIB_FUSE = "fuse3";
+    // Load the runtime soname directly. The unversioned `libfuse3.so` name is
+    // supplied only by libfuse3-dev and is not present on normal runtimes.
+    private const string LIB_FUSE = "libfuse3.so.3";
 
     private const string LIB_C = "libc";
 
