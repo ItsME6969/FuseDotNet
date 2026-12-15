@@ -16,6 +16,8 @@ internal sealed class FuseLowLevelOperations
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Read(nint request, ulong inode, nuint size, long offset, nint fileInfo);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Release(nint request, ulong inode, nint fileInfo);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void ReadDir(nint request, ulong inode, nuint size, long offset, nint fileInfo);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void OpenDir(nint request, ulong inode, nint fileInfo);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void ReleaseDir(nint request, ulong inode, nint fileInfo);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Create(nint request, ulong parent, nint name, uint mode, nint fileInfo);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void MkDir(nint request, ulong parent, nint name, uint mode);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Unlink(nint request, ulong parent, nint name);
@@ -43,9 +45,9 @@ internal sealed class FuseLowLevelOperations
     public nint flush;
     public Release? release;
     public nint fsync;
-    public nint opendir;
+    public OpenDir? opendir;
     public ReadDir? readdir;
-    public nint releasedir;
+    public ReleaseDir? releasedir;
     public nint fsyncdir;
     public nint statfs;
     public nint setxattr;

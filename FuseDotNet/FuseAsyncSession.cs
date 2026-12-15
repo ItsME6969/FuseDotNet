@@ -55,6 +55,8 @@ public sealed class FuseAsyncSession : IDisposable
             write = Write,
             create = Create,
             readdir = ReadDir,
+            opendir = OpenDir,
+            releasedir = ReleaseDir,
             release = Release
         };
         inodes.Register(1, "/");
@@ -417,6 +419,22 @@ public sealed class FuseAsyncSession : IDisposable
 
     private void ReadDir(nint request, ulong inode, nuint size, long offset, nint fileInfoPointer)
         => _ = CompleteReadDirAsync(request, inode, size, offset, fileInfoPointer);
+
+    private void OpenDir(nint request, ulong inode, nint fileInfoPointer)
+    {
+        if (!inodes.TryGetPath(inode, out _))
+        {
+            NativeMethods.fuse_reply_err(request, PosixResult.ENOENT);
+            return;
+        }
+
+        var fileInfo = Marshal.PtrToStructure<FuseFileInfo>(fileInfoPointer);
+        fileInfo.Context = 0;
+        NativeMethods.fuse_reply_open(request, ref fileInfo);
+    }
+
+    private void ReleaseDir(nint request, ulong _, nint __)
+        => NativeMethods.fuse_reply_err(request, PosixResult.Success);
 
     private async Task CompleteReadDirAsync(nint request, ulong inode, nuint size, long offset, nint fileInfoPointer)
     {
