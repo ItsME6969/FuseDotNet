@@ -160,6 +160,11 @@ public sealed class FuseAsyncSession : IDisposable
         if (options.ReaddirPlus) connection.want |= FuseCapabilities.ReadDirPlus;
         if (options.ParallelDirectoryOperations) connection.want |= FuseCapabilities.ParallelDirOps;
         Marshal.StructureToPtr(connection, connectionPointer, false);
+        // libfuse validates max_read against the value supplied while parsing
+        // fuse_session_new(). Write the ABI field explicitly as well; this
+        // avoids a platform-specific marshaller/layout discrepancy here.
+        if (options.MaxRead.HasValue)
+            Marshal.WriteInt32(connectionPointer, 12, unchecked((int)connection.max_read));
         logger.Info($"FUSE3 negotiated: max_read={connection.max_read}, max_readahead={connection.max_readahead}, max_background={connection.max_background}, congestion_threshold={connection.congestion_threshold}, async_read={connection.want.HasFlag(FuseCapabilities.AsyncRead)}, readdirplus={connection.want.HasFlag(FuseCapabilities.ReadDirPlus)}, parallel_dir_ops={connection.want.HasFlag(FuseCapabilities.ParallelDirOps)}");
     }
 
