@@ -457,8 +457,8 @@ public sealed class FuseAsyncSession : IDisposable
                         var stat = Marshal.AllocHGlobal(FuseFileStat.NativeStructSize);
                         try
                         {
-                            for (var i = 0; i < FuseFileStat.NativeStructSize; i++) Marshal.WriteByte(stat, i, 0);
-                            var needed = NativeMethods.fuse_add_direntry(0, pinnedBuffer.AddrOfPinnedObject() + used, (nuint)(buffer.Length - used), name, stat, entry.Offset);
+                            entry.Stat.MarshalToNative(stat);
+                            var needed = NativeMethods.fuse_add_direntry(request, pinnedBuffer.AddrOfPinnedObject() + used, (nuint)(buffer.Length - used), name, stat, entry.Offset);
                             if (needed > (nuint)(buffer.Length - used)) break;
                             used += (int)needed;
                         }
@@ -468,6 +468,7 @@ public sealed class FuseAsyncSession : IDisposable
                 }
             }
             finally { pinnedBuffer.Free(); }
+            logger.Info($"FUSE readdir reply inode={inode} requested={size} entries={entries.Count} bytes={used}");
             var pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
             try { NativeMethods.fuse_reply_buf(request, pinned.AddrOfPinnedObject(), (nuint)used); }
             finally { pinned.Free(); }
