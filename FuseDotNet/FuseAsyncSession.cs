@@ -109,11 +109,17 @@ public sealed class FuseAsyncSession : IDisposable
             var args = new NativeMethods.FuseArgs { argc = strings.Length, argv = vector, allocated = 0 };
             session = NativeMethods.fuse_session_new(ref args, nativeOperations, Marshal.SizeOf<FuseLowLevelOperations>(), userdata);
             if (session == 0)
-                throw new PosixException((PosixResult)Marshal.GetLastWin32Error());
+            {
+                var error = Marshal.GetLastWin32Error();
+                throw new PosixException(error == 0 ? PosixResult.EIO : (PosixResult)error);
+            }
 
             var mountResult = NativeMethods.fuse_session_mount(session, MountPoint);
             if (mountResult != 0)
-                throw new PosixException((PosixResult)(Marshal.GetLastWin32Error() == 0 ? -mountResult : Marshal.GetLastWin32Error()));
+            {
+                var error = Marshal.GetLastWin32Error();
+                throw new PosixException(error == 0 ? PosixResult.EIO : (PosixResult)error);
+            }
 
             FuseNotifications.Attach(session);
 
