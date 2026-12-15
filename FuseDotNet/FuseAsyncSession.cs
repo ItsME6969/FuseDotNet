@@ -59,7 +59,7 @@ public sealed class FuseAsyncSession : IDisposable
             releasedir = ReleaseDir,
             release = Release
         };
-        inodes.Register(1, "/");
+        inodes.Register(1, "/", true);
         userdata = GCHandle.ToIntPtr(GCHandle.Alloc(this));
         Inodes.Attach((inode, offset, length) => NotifyInode(inode, offset, length), NotifyEntry, NotifyDelete);
     }
@@ -192,7 +192,7 @@ public sealed class FuseAsyncSession : IDisposable
         {
             var entry = await operations.LookupAsync(Encoding.UTF8.GetBytes(path), CancellationToken.None).ConfigureAwait(false);
             if (entry == null) { NativeMethods.fuse_reply_err(request, PosixResult.ENOENT); return; }
-            inodes.Register(entry.Inode, path);
+            inodes.Register(entry.Inode, path, entry.Stat.st_mode.HasFlag(PosixFileMode.Directory));
             var memory = Marshal.AllocHGlobal(16 + FuseFileStat.NativeStructSize + 16);
             try
             {
@@ -241,7 +241,7 @@ public sealed class FuseAsyncSession : IDisposable
                 NativeMethods.fuse_reply_err(request, result.Result == PosixResult.Success ? PosixResult.EIO : result.Result);
                 return;
             }
-            inodes.Register(result.Entry.Inode, path);
+            inodes.Register(result.Entry.Inode, path, result.Entry.Stat.st_mode.HasFlag(PosixFileMode.Directory));
             Marshal.StructureToPtr(info, infoPointer, false);
             var entry = AllocateEntry(result.Entry);
             try { NativeMethods.fuse_reply_create(request, entry, ref info); }
@@ -259,7 +259,7 @@ public sealed class FuseAsyncSession : IDisposable
         {
             var result = await operations.MkDirAsync(Encoding.UTF8.GetBytes(path), mode, CancellationToken.None).ConfigureAwait(false);
             if (result.Result != PosixResult.Success || result.Entry == null) { NativeMethods.fuse_reply_err(request, result.Result == PosixResult.Success ? PosixResult.EIO : result.Result); return; }
-            inodes.Register(result.Entry.Inode, path);
+            inodes.Register(result.Entry.Inode, path, result.Entry.Stat.st_mode.HasFlag(PosixFileMode.Directory));
             var entry = AllocateEntry(result.Entry);
             try { NativeMethods.fuse_reply_entry(request, entry); }
             finally { Marshal.FreeHGlobal(entry); }

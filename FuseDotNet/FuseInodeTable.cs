@@ -12,6 +12,7 @@ public sealed class FuseInodeTable
 {
     private readonly ConcurrentDictionary<string, ulong> paths = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<ulong, string> inodePaths = new();
+    private readonly ConcurrentDictionary<ulong, bool> directories = new();
     private long nextInode = 1;
     private Func<ulong, long, long, PosixResult>? invalidateInode;
     private Func<ulong, string, PosixResult>? invalidateEntry;
@@ -31,10 +32,11 @@ public sealed class FuseInodeTable
         return inode;
     }
 
-    internal void Register(ulong inode, string managedPath)
+    internal void Register(ulong inode, string managedPath, bool isDirectory = false)
     {
         paths[managedPath] = inode;
         inodePaths[inode] = managedPath;
+        directories[inode] = isDirectory;
     }
 
     internal bool TryGetPath(ulong inode, out string path) => inodePaths.TryGetValue(inode, out path!);
@@ -49,6 +51,17 @@ public sealed class FuseInodeTable
 
     public PosixResult DeleteEntry(ulong parentInode, ulong inode, string name)
         => deleteEntry?.Invoke(parentInode, inode, name) ?? InvalidateEntry(parentInode, name);
+
+    /// <summary>Invalidates directory entry caches without evicting file data.</summary>
+    public int InvalidateDirectories()
+    {
+        var callback = invalidateInode;
+        if (callback is null) return 0;
+        var count = 0;
+        foreach (var pair in directories)
+            if (pair.Value && callback(pair.Key, 0, 0) == PosixResult.Success) count++;
+        return count;
+    }
 
     internal void Detach()
     {
