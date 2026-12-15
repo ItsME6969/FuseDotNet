@@ -152,16 +152,18 @@ public sealed class FuseAsyncSession : IDisposable
     private void Init(nint _, nint connectionPointer)
     {
         var connection = Marshal.PtrToStructure<FuseConnInfo>(connectionPointer);
-        if (options.MaxRead.HasValue) connection.max_read = Math.Min(connection.max_read, options.MaxRead.Value);
-        if (options.MaxReadahead.HasValue) connection.max_readahead = Math.Min(connection.max_readahead, options.MaxReadahead.Value);
-        if (options.MaxBackground.HasValue) connection.max_background = Math.Min(connection.max_background, options.MaxBackground.Value);
-        if (options.CongestionThreshold.HasValue) connection.congestion_threshold = Math.Min(connection.congestion_threshold, options.CongestionThreshold.Value);
+        if (options.MaxRead.HasValue) connection.max_read = Negotiate(connection.max_read, options.MaxRead.Value);
+        if (options.MaxReadahead.HasValue) connection.max_readahead = Negotiate(connection.max_readahead, options.MaxReadahead.Value);
+        if (options.MaxBackground.HasValue) connection.max_background = Negotiate(connection.max_background, options.MaxBackground.Value);
+        if (options.CongestionThreshold.HasValue) connection.congestion_threshold = Negotiate(connection.congestion_threshold, options.CongestionThreshold.Value);
         if (!options.AsyncRead) connection.want &= ~FuseCapabilities.AsyncRead;
         if (options.ReaddirPlus) connection.want |= FuseCapabilities.ReadDirPlus;
         if (options.ParallelDirectoryOperations) connection.want |= FuseCapabilities.ParallelDirOps;
         Marshal.StructureToPtr(connection, connectionPointer, false);
         logger.Info($"FUSE3 negotiated: max_read={connection.max_read}, max_readahead={connection.max_readahead}, max_background={connection.max_background}, congestion_threshold={connection.congestion_threshold}, async_read={connection.want.HasFlag(FuseCapabilities.AsyncRead)}, readdirplus={connection.want.HasFlag(FuseCapabilities.ReadDirPlus)}, parallel_dir_ops={connection.want.HasFlag(FuseCapabilities.ParallelDirOps)}");
     }
+
+    private static uint Negotiate(uint kernelValue, uint requested) => kernelValue == 0 ? requested : Math.Min(kernelValue, requested);
 
     private void Destroy(nint _) => FuseNotifications.Detach();
 
