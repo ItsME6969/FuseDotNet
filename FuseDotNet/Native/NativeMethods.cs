@@ -28,6 +28,66 @@ internal static class NativeMethods
 
     private const string LIB_C = "libc";
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FuseArgs
+    {
+        public int argc;
+        public nint argv;
+        public int allocated;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FuseLoopConfig
+    {
+        public int clone_fd;
+        public uint max_idle_threads;
+    }
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern nint fuse_session_new(ref FuseArgs args, FuseLowLevelOperations operations, nint operationsSize, nint userdata);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, CharSet = CharSet.Ansi)]
+    internal static extern int fuse_session_mount(nint session, [MarshalAs(UnmanagedStringType)] string mountpoint);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_session_loop_mt(nint session, nint config);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern void fuse_session_exit(nint session);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern void fuse_session_unmount(nint session);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern void fuse_session_destroy(nint session);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_reply_err(nint request, int error);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_reply_open(nint request, ref FuseFileInfo fileInfo);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_reply_entry(nint request, nint entry);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_reply_create(nint request, nint entry, ref FuseFileInfo fileInfo);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_reply_write(nint request, nuint count);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_reply_attr(nint request, nint stat, double timeout);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_reply_buf(nint request, nint buffer, nuint size);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern void fuse_reply_none(nint request);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern nuint fuse_add_direntry(nint request, nint buffer, nuint bufferSize, nint name, nint stat, long offset);
+
     /// <summary>
     /// Mount a new Fuse Volume.
     /// This function block until the device is unmounted.
@@ -52,6 +112,15 @@ internal static class NativeMethods
 
     [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     internal static extern int fuse_notify_inval_entry(nint fuse, ulong parent, [MarshalAs(UnmanagedStringType)] string name);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    internal static extern int fuse_lowlevel_notify_inval_inode(nint session, ulong inode, long offset, long length);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    internal static extern int fuse_lowlevel_notify_inval_entry(nint session, ulong parent, [MarshalAs(UnmanagedStringType)] string name);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    internal static extern int fuse_lowlevel_notify_delete(nint session, ulong parent, ulong inode, [MarshalAs(UnmanagedStringType)] string name);
 
     [DllImport(LIB_C, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     internal static extern int unmount([In, MarshalAs(UnmanagedStringType)] string dir, int flags);
