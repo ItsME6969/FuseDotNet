@@ -84,12 +84,13 @@ public sealed class FuseAsyncSession : IDisposable
     /// <summary>Requests that the mounted session leave its libfuse loop.</summary>
     public void Stop()
     {
-        var current = session;
+        // Only ask the loop to exit here. Unmounting or destroying the
+        // session while fuse_session_loop_mt is still running races the
+        // native loop and can crash the host during an in-process remount.
+        // Run() owns unmount/destroy and performs both after the loop exits.
+        var current = Volatile.Read(ref session);
         if (current != 0)
-        {
-            NativeMethods.fuse_session_unmount(current);
             NativeMethods.fuse_session_exit(current);
-        }
     }
 
     private void Run()

@@ -53,6 +53,22 @@ Arguments follow the native FUSE command line, including a program name as the f
 
 Keep the operations object and its backing resources alive until the mount call returns after unmounting. Callbacks return `PosixResult` values; the wrapper translates these to native FUSE results. The wrapper does not expose every FUSE 3 operation: extended attributes, file locking and several other callbacks are currently left unset in [Fuse.Mount](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/Fuse.cs).
 
+### Low-level asynchronous sessions
+
+For asynchronous backends, use [`IAsyncFuseOperations`](FuseDotNet/IAsyncFuseOperations.cs) with [`FuseAsyncSession`](FuseDotNet/FuseAsyncSession.cs). It uses libfuse3's low-level session API so managed `ValueTask` callbacks can complete after the native callback returns. It supports asynchronous metadata, reads, directory enumeration, open/release, and filesystem mutations with per-open cancellation state.
+
+```csharp
+using var session = new FuseAsyncSession(
+    operations,
+    new[] { "MyAsyncFileSystem", "/path/to/mountpoint" },
+    new FuseAsyncOptions { DirectIo = true });
+
+session.Start();
+await session.WaitForExitAsync();
+```
+
+See [`docs/async-low-level.md`](docs/async-low-level.md) for the callback contract, negotiation settings, cache invalidation/inotify distinction, lifecycle rules, and validation commands.
+
 ## Rename flags and initialization configuration
 
 Filesystems can optionally implement `IFuseRenameWithFlags` and/or `IFuseInitWithConfig` in addition to `IFuseOperations`. The proxy calls the optional method instead of the corresponding legacy method, including for an ordinary rename with no flags. Without `IFuseRenameWithFlags`, a rename with nonzero flags returns `EINVAL` without calling the legacy implementation. Unknown flags and the invalid combination of `NoReplace | Exchange` also return `EINVAL`.
