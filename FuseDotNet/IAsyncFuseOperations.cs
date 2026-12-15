@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.Versioning;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,8 @@ namespace FuseDotNet;
 /// session owns the native request and sends the reply after the returned ValueTask
 /// completes; implementations must not retain the supplied path or buffer.
 /// </remarks>
+[SupportedOSPlatform("linux")]
+[SupportedOSPlatform("freebsd")]
 public interface IAsyncFuseOperations : IDisposable
 {
     ValueTask<AsyncFuseEntry?> LookupAsync(ReadOnlyMemory<byte> path, CancellationToken cancellationToken);
@@ -44,6 +47,8 @@ public readonly struct AsyncFuseCreateResult
 }
 
 /// <summary>The result of an asynchronous read. A short read is valid and represents EOF when no more bytes are available.</summary>
+[SupportedOSPlatform("linux")]
+[SupportedOSPlatform("freebsd")]
 public readonly struct AsyncFuseReadResult
 {
     public AsyncFuseReadResult(PosixResult result, int bytesRead)

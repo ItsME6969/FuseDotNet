@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,8 @@ namespace FuseDotNet;
 
 /// <summary>A low-level libfuse3 session whose managed callbacks may complete asynchronously.</summary>
 /// <remarks>The native request callbacks return immediately; replies are sent when the corresponding managed <see cref="ValueTask"/> completes.</remarks>
+[SupportedOSPlatform("linux")]
+[SupportedOSPlatform("freebsd")]
 public sealed class FuseAsyncSession : IDisposable
 {
     private readonly IAsyncFuseOperations operations;

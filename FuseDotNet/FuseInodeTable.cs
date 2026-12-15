@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
+using System.Runtime.Versioning;
 
 namespace FuseDotNet;
 
 /// <summary>Stable managed-path to inode mapping and cache invalidation facade.</summary>
+[SupportedOSPlatform("linux")]
+[SupportedOSPlatform("freebsd")]
 public sealed class FuseInodeTable
 {
     private readonly ConcurrentDictionary<string, ulong> paths = new(StringComparer.Ordinal);

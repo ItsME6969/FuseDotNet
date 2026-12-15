@@ -1,10 +1,13 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Threading;
 
 namespace FuseDotNet;
 
 /// <summary>Kernel cache invalidation notifications for a mounted FuseDotNet filesystem.</summary>
+[SupportedOSPlatform("linux")]
+[SupportedOSPlatform("freebsd")]
 public static class FuseNotifications
 {
     private static IntPtr fuse;
