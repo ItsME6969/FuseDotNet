@@ -356,6 +356,8 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
                 operations.Init(ref fuse_conn_info);
             }
 
+            FuseNotifications.AttachFromCallback();
+
             return 0;
         }
         catch (Exception ex)
@@ -398,6 +400,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         try
         {
             operations.Dispose();
+            FuseNotifications.Detach();
         }
         catch (Exception ex)
         {

@@ -42,6 +42,15 @@ internal static class NativeMethods
         [In, MarshalAs(UnmanagedType.LPArray)] nint[] argv,
         [In] FuseOperations? operations, nint operationsSize, nint userData);
 
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern nint fuse_get_context();
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_notify_inval_inode(nint fuse, ulong inode, long offset, long length);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
+    internal static extern int fuse_notify_inval_entry(nint fuse, ulong parent, [MarshalAs(UnmanagedStringType)] string name);
+
     [DllImport(LIB_C, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     internal static extern int unmount([In, MarshalAs(UnmanagedStringType)] string dir, int flags);
 
