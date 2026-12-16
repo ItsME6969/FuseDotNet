@@ -51,10 +51,12 @@ Given an existing `IFuseOperations operations` instance:
 ```csharp
 using FuseDotNet;
 
-operations.Mount(new[] { "MyFileSystem", "-f", "-s", "/path/to/mountpoint" });
+operations.Mount(new[] { "MyFileSystem", "-f", "/path/to/mountpoint" }, logger: null, options: FuseHighLevelOptions.ForHighThroughput());
 ```
 
-Arguments follow the native FUSE command line, including a program name as the first argument. `-f` keeps FUSE in the foreground and the call blocks until unmounted; `-d` also enables native debug output. Without foreground mode, native FUSE may daemonize by forking the process. Use foreground mode when hosting FUSE in a managed application. `-s` selects single-threaded request handling; omit it only when the implementation handles concurrent callbacks.
+Arguments follow the native FUSE command line, including a program name as the first argument. `-f` keeps FUSE in the foreground and the call blocks until unmounted; `-d` also enables native debug output. Without foreground mode, native FUSE may daemonize by forking the process. Use foreground mode when hosting FUSE in a managed application. `-s` selects single-threaded request handling and should normally be omitted for throughput. `FuseHighLevelOptions.ForHighThroughput()` requests larger reads, readahead and background queues; the negotiated values are logged during initialization and remain capped by the kernel.
+
+Implementations backed by local descriptors can optionally implement `IFuseReadBufferOperations`. FuseDotNet then registers libfuse's descriptor-backed `read_buf` callback, allowing libfuse to use its buffer-vector/splice path. The descriptor must remain valid through the callback and support positional reads.
 
 Keep the operations object and its backing resources alive until the mount call returns after unmounting. Callbacks return `PosixResult` values; the wrapper translates these to native FUSE results. The wrapper does not expose every FUSE 3 operation: extended attributes, file locking and several other callbacks are currently left unset in [Fuse.Mount](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/Fuse.cs).
 

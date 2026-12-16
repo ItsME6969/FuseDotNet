@@ -81,10 +81,22 @@ public static class Fuse
     /// <param name="logger"><see cref="ILogger"/> that will log all FuseDotNet debug information.</param>
     /// <exception cref="PosixException">If the mount fails.</exception>
     public static void Mount(this IFuseOperations operations, IEnumerable<string> args, ILogger? logger = null)
+        => Mount(operations, args, logger, null);
+
+    /// <summary>Mounts a high-level FUSE volume with optional throughput settings.</summary>
+    /// <param name="operations">Instance of <see cref="IFuseOperations"/> that will be called for each request made by the kernel.</param>
+    /// <param name="args">Command line arguments to pass to fuse_main().</param>
+    /// <param name="logger"><see cref="ILogger"/> that will log all FuseDotNet debug information.</param>
+    /// <param name="options">Optional high-level FUSE negotiation settings.</param>
+    /// <exception cref="PosixException">If the mount fails.</exception>
+    public static void Mount(this IFuseOperations operations, IEnumerable<string> args, ILogger? logger, FuseHighLevelOptions? options)
     {
         logger ??= new NullLogger();
+        options?.Validate();
 
-        var fuseOperationProxy = new FuseOperationProxy(operations, logger);
+        var fuseOperationProxy = new FuseOperationProxy(operations, logger, options);
+        var mountArguments = args.ToList();
+        options?.AddMountOptions(mountArguments);
 
         var fuseOperations = new FuseOperations
         {
@@ -125,14 +137,16 @@ public static class Fuse
             ioctl = fuseOperationProxy.ioctl,
             poll = null, // fuseOperationProxy.poll,
             write_buf = null, // fuseOperationProxy.write_buf,
-            read_buf = null, // fuseOperationProxy.read_buf,
+            read_buf = (options?.UseReadBuffer ?? true) && operations is IFuseReadBufferOperations
+                ? fuseOperationProxy.read_buf
+                : null,
             flock = null, // fuseOperationProxy.flock,
             fallocate = fuseOperationProxy.fallocate,
             copy_file_range = null, // fuseOperationProxy.copy_file_range
             lseek = null, // fuseOperationProxy.lseek
         };
 
-        var utf8args = args.Select(StringToCoTaskMemUTF8).ToArray();
+        var utf8args = mountArguments.Select(StringToCoTaskMemUTF8).ToArray();
 
         var status = NativeMethods.fuse_main_real(utf8args.Length, utf8args, fuseOperations, Marshal.SizeOf(fuseOperations), 0);
 

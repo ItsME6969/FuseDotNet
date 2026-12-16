@@ -1,5 +1,7 @@
 using FuseDotNet.Extensions;
 using FuseDotNet.Logging;
+using FuseDotNet.Native;
+using System.Runtime.InteropServices;
 using System;
 using System.Buffers;
 using System.Runtime.Versioning;
@@ -23,15 +25,18 @@ namespace FuseDotNet;
 /// <param name="logger">
 /// A <see cref="ILogger"/> that handle all logging.
 /// </param>
+/// <param name="options">Optional high-level FUSE negotiation settings.</param>
 #if NET5_0_OR_GREATER
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("freebsd")]
 #endif
-internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger logger)
+internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger logger, FuseHighLevelOptions? options = null)
 {
     private readonly IFuseOperations operations = operations;
 
     private readonly ILogger logger = logger;
+
+    private readonly FuseHighLevelOptions? options = options;
 
     internal int readlink(nint path, nint target, nint size)
     {
@@ -356,6 +361,9 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
                 operations.Init(ref fuse_conn_info);
             }
 
+            options?.Apply(ref fuse_conn_info);
+            logger.Info($"high-level FUSE negotiated: max_read={fuse_conn_info.max_read}, max_readahead={fuse_conn_info.max_readahead}, max_background={fuse_conn_info.max_background}, congestion_threshold={fuse_conn_info.congestion_threshold}, async_read={fuse_conn_info.want.HasFlag(FuseCapabilities.AsyncRead)}");
+
             FuseNotifications.AttachFromCallback();
 
             return 0;
@@ -547,6 +555,75 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
         catch (Exception ex)
         {
             logger.Error($"read(): {ex}");
+            return -ex.ToPosixResult();
+        }
+    }
+
+    internal int read_buf(nint path, nint bufferVector, nint size, long position, ref FuseFileInfo fileInfo)
+    {
+        try
+        {
+            if (operations is not IFuseReadBufferOperations readBufferOperations)
+                return -PosixResult.ENOSYS;
+
+            var result = readBufferOperations.GetReadBufferDescriptor(
+                FuseHelper.SpanFromIntPtr(path), out var fileDescriptor, ref fileInfo);
+            if (result != PosixResult.Success)
+                return -result;
+            if (fileDescriptor < 0 || size <= 0)
+                return -PosixResult.EINVAL;
+
+            var vectorPointer = Marshal.AllocHGlobal(
+                NativeFuseLibrary.UsesExtendedAbi
+                    ? Marshal.SizeOf<FuseBufferVectorV4>()
+                    : Marshal.SizeOf<FuseBufferVectorV3>());
+            try
+            {
+                if (NativeFuseLibrary.UsesExtendedAbi)
+                {
+                    Marshal.StructureToPtr(new FuseBufferVectorV4
+                    {
+                        Count = 1,
+                        Index = 0,
+                        Offset = 0,
+                        Buffer = new FuseBufferV4
+                        {
+                            Size = checked((nuint)size),
+                            Flags = FuseBufferFlags.IsFileDescriptor | FuseBufferFlags.FileDescriptorSeek,
+                            FileDescriptor = fileDescriptor,
+                            Position = position
+                        }
+                    }, vectorPointer, false);
+                }
+                else
+                {
+                    Marshal.StructureToPtr(new FuseBufferVectorV3
+                    {
+                        Count = 1,
+                        Index = 0,
+                        Offset = 0,
+                        Buffer = new FuseBufferV3
+                        {
+                            Size = checked((nuint)size),
+                            Flags = FuseBufferFlags.IsFileDescriptor | FuseBufferFlags.FileDescriptorSeek,
+                            FileDescriptor = fileDescriptor,
+                            Position = position
+                        }
+                    }, vectorPointer, false);
+                }
+                Marshal.WriteIntPtr(bufferVector, vectorPointer);
+            }
+            catch
+            {
+                Marshal.FreeHGlobal(vectorPointer);
+                throw;
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            logger.Error($"read_buf(): {ex}");
             return -ex.ToPosixResult();
         }
     }

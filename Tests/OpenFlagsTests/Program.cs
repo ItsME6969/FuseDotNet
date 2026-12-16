@@ -20,6 +20,8 @@ internal static class Program
         try
         {
             CheckMirror(root);
+            CheckConcurrentRead(root);
+            CheckReadBuffer(root);
             CheckConcurrentAppend(root);
             CheckWriteback(root);
             CheckTimestamps(root);
@@ -176,6 +178,39 @@ internal static class Program
         Equal(256, lines.Count(line => line == new string('B', 63)), "second writer records intact");
     }
 
+    private static void CheckReadBuffer(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Combine(root, "read-buffer");
+        File.WriteAllText(path, "descriptor-backed");
+        var info = Open(operations, "/read-buffer", PosixOpenFlags.Read);
+        try
+        {
+            var provider = (IFuseReadBufferOperations)operations;
+            Equal(0, (int)provider.GetReadBufferDescriptor(default, out var descriptor, ref info), "read_buf descriptor result");
+            Equal(true, descriptor >= 0, "read_buf descriptor is valid");
+        }
+        finally { Close(operations, ref info); }
+    }
+
+    private static void CheckConcurrentRead(string root)
+    {
+        using var operations = new MirrorFsOperations(root);
+        var path = Path.Combine(root, "concurrent-read");
+        File.WriteAllText(path, "0123456789abcdef0123456789abcdef");
+        var info = Open(operations, "/concurrent-read", PosixOpenFlags.Read);
+        try
+        {
+            var results = new string[4];
+            Parallel.For(0, results.Length, index => results[index] = ReadAt(operations, ref info, index * 8, 8));
+            Equal("01234567", results[0], "concurrent read offset 0");
+            Equal("89abcdef", results[1], "concurrent read offset 8");
+            Equal("01234567", results[2], "concurrent read offset 16");
+            Equal("89abcdef", results[3], "concurrent read offset 24");
+        }
+        finally { Close(operations, ref info); }
+    }
+
     private static void CheckWriteback(string root)
     {
         using var operations = new MirrorFsOperations(root);
@@ -279,6 +314,16 @@ internal static class Program
         fixed (byte* ptr = bytes)
         {
             Equal(0, (int)operations.Read(default, new((nint)ptr, bytes.Length), 0, out var length, ref info), "read result");
+            return Encoding.UTF8.GetString(bytes, 0, length);
+        }
+    }
+
+    private static unsafe string ReadAt(MirrorFsOperations operations, ref FuseFileInfo info, long position, int count)
+    {
+        var bytes = new byte[count];
+        fixed (byte* ptr = bytes)
+        {
+            Equal(0, (int)operations.Read(default, new((nint)ptr, bytes.Length), position, out var length, ref info), "positional read result");
             return Encoding.UTF8.GetString(bytes, 0, length);
         }
     }

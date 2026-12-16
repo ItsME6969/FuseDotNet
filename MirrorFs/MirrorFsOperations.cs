@@ -10,7 +10,7 @@ namespace MirrorFs;
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("freebsd")]
 #endif
-internal class MirrorFsOperations(string basePath) : IFuseOperations
+internal class MirrorFsOperations(string basePath) : IFuseOperations, IFuseReadBufferOperations
 {
     public string BasePath { get; } = basePath;
 
@@ -49,23 +49,23 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
     {
         var path = GetPath(fileNamePtr);
 
-        if (File.Exists(path))
+        var file = new FileInfo(path);
+        if (file.Exists)
         {
-            var info = new FileInfo(GetPath(fileNamePtr));
             stat = new()
             {
-                st_size = info.Length,
-                st_birthtim = info.CreationTimeUtc,
-                st_mtim = info.LastWriteTimeUtc,
-                st_ctim = info.LastWriteTimeUtc,
-                st_atim = info.LastAccessTimeUtc,
-                st_mode = info.Attributes.ToPosixFileMode()
+                st_size = file.Length,
+                st_birthtim = file.CreationTimeUtc,
+                st_mtim = file.LastWriteTimeUtc,
+                st_ctim = file.LastWriteTimeUtc,
+                st_atim = file.LastAccessTimeUtc,
+                st_mode = file.Attributes.ToPosixFileMode()
             };
             return PosixResult.Success;
         }
         else if (Directory.Exists(path))
         {
-            var info = new DirectoryInfo(GetPath(fileNamePtr));
+            var info = new DirectoryInfo(path);
             stat = new()
             {
                 st_birthtim = info.CreationTimeUtc,
@@ -139,10 +139,25 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
             return PosixResult.EBADF;
         }
 
-        lock (stream)
+        if (stream is FileStream fileStream)
         {
-            stream.Position = position;
-            readLength = stream.Read(buffer.Span);
+#if NET6_0_OR_GREATER
+            readLength = RandomAccess.Read(fileStream.SafeFileHandle, buffer.Span, position);
+#else
+            lock (stream)
+            {
+                stream.Position = position;
+                readLength = stream.Read(buffer.Span);
+            }
+#endif
+        }
+        else
+        {
+            lock (stream)
+            {
+                stream.Position = position;
+                readLength = stream.Read(buffer.Span);
+            }
         }
 
         return PosixResult.Success;
@@ -152,14 +167,32 @@ internal class MirrorFsOperations(string basePath) : IFuseOperations
     {
         var path = GetPath(fileNamePtr);
 
-        var files = Directory.EnumerateFiles(path)
-            .Select(entry => new FuseDirEntry(Path.GetFileName(entry), 0, 0, new() { st_mode = PosixFileMode.Regular }));
+        entries = EnumerateDirectory(path);
 
-        var dirs = Directory.EnumerateDirectories(path)
-            .Select(entry => new FuseDirEntry(Path.GetFileName(entry), 0, 0, new() { st_mode = PosixFileMode.Directory }));
+        return PosixResult.Success;
+    }
 
-        entries = FuseHelper.DotEntries.Concat(files).Concat(dirs);
+    private static IEnumerable<FuseDirEntry> EnumerateDirectory(string path)
+    {
+        foreach (var entry in FuseHelper.DotEntries)
+            yield return entry;
 
+        foreach (var entry in new DirectoryInfo(path).EnumerateFileSystemInfos())
+        {
+            var mode = entry.Attributes.HasFlag(FileAttributes.Directory)
+                ? PosixFileMode.Directory
+                : PosixFileMode.Regular;
+            yield return new FuseDirEntry(entry.Name, 0, 0, new() { st_mode = mode });
+        }
+    }
+
+    public PosixResult GetReadBufferDescriptor(ReadOnlyNativeMemory<byte> fileNamePtr, out int fileDescriptor, ref FuseFileInfo fileInfo)
+    {
+        fileDescriptor = -1;
+        if (fileInfo.Context is not FileStream stream || stream.SafeFileHandle.IsClosed)
+            return PosixResult.EBADF;
+
+        fileDescriptor = checked((int)stream.SafeFileHandle.DangerousGetHandle());
         return PosixResult.Success;
     }
 

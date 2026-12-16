@@ -20,7 +20,10 @@ public static class Program
             args = ["MirrorFs", .. args.Skip(1)];
 
             Console.WriteLine($"Starting fuse with arguments: '{string.Join("', '", args)}'");
-            operations.Mount(args, new ConsoleLogger());
+            var options = FuseHighLevelOptions.ForHighThroughput();
+            if (Environment.GetEnvironmentVariable("FUSEDOTNET_READ_BUF") == "0")
+                options.UseReadBuffer = false;
+            operations.Mount(args, new ConsoleLogger(), options);
 
             Console.WriteLine($"Fuse exit");
 
