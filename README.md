@@ -33,7 +33,12 @@ The current native platform mappings are:
 | Linux | x86, x64, ARM32, ARM64 | Requires a compatible runtime and native FUSE 3 installation. |
 | FreeBSD | x64 | Use a `net8.0`, `net9.0`, `net10.0` or `net11.0` build; FreeBSD stat marshalling and unmount handling are excluded from the .NET Standard and .NET Framework builds. |
 
-Install FUSE 3 separately and ensure the native library can be resolved as `fuse3`. The host also needs kernel FUSE support and appropriate device and mount-point permissions. Framework compatibility alone does not add Windows or macOS support.
+Install FUSE 3 separately and ensure the native library can be resolved as
+`libfuse3.so.3` or `libfuse3.so.4`. Modern .NET validates both SONAME targets,
+preferring `.so.4`; older Alpine and Debian/Ubuntu installations commonly use
+`.so.3`. The host also needs kernel FUSE support and appropriate device and
+mount-point permissions. Framework compatibility alone does not add Windows or
+macOS support.
 
 Mount privileges depend on the host configuration. On Linux, [libfuse's `fusermount3` helper](https://github.com/libfuse/libfuse#security-implications) can allow ordinary users to mount their own file systems.
 

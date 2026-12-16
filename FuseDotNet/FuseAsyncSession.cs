@@ -40,6 +40,8 @@ public sealed class FuseAsyncSession : IDisposable
         if (this.arguments.Length == 0)
             throw new ArgumentException("At least a program name and mount point are required.", nameof(arguments));
 
+        NativeFuseLibrary.EnsureLoaded();
+
         nativeOperations = new FuseLowLevelOperations
         {
             init = Init,
@@ -89,7 +91,7 @@ public sealed class FuseAsyncSession : IDisposable
         // native loop and can crash the host during an in-process remount.
         // Run() owns unmount/destroy and performs both after the loop exits.
         var current = Volatile.Read(ref session);
-        if (current != 0)
+        if (current != IntPtr.Zero)
             NativeMethods.fuse_session_exit(current);
     }
 
@@ -110,8 +112,11 @@ public sealed class FuseAsyncSession : IDisposable
         {
             Marshal.Copy(strings, 0, vector, strings.Length);
             var args = new NativeMethods.FuseArgs { argc = strings.Length, argv = vector, allocated = 0 };
-            session = NativeMethods.fuse_session_new(ref args, nativeOperations, Marshal.SizeOf<FuseLowLevelOperations>(), userdata);
-            if (session == 0)
+            var operationsSize = NativeFuseLibrary.UsesExtendedAbi
+                ? Marshal.SizeOf<FuseLowLevelOperations>()
+                : FuseLowLevelOperations.LegacySize;
+            session = NativeMethods.fuse_session_new(ref args, nativeOperations, operationsSize, userdata);
+            if (session == IntPtr.Zero)
             {
                 var error = Marshal.GetLastWin32Error();
                 throw new PosixException(error == 0 ? PosixResult.EIO : (PosixResult)error);
@@ -126,7 +131,7 @@ public sealed class FuseAsyncSession : IDisposable
 
             FuseNotifications.Attach(session);
 
-            logger.Info($"FUSE3 low-level session mounted at '{MountPoint}' (async_read={options.AsyncRead}, readdirplus={options.ReaddirPlus}, direct_io={options.DirectIo}, allow_other={options.AllowOther})");
+            logger.Info($"{NativeFuseLibrary.Target} low-level session mounted at '{MountPoint}' (async_read={options.AsyncRead}, readdirplus={options.ReaddirPlus}, direct_io={options.DirectIo}, allow_other={options.AllowOther})");
             var loopConfig = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMethods.FuseLoopConfig>());
             try
             {
@@ -139,7 +144,7 @@ public sealed class FuseAsyncSession : IDisposable
         }
         finally
         {
-            if (session != 0)
+            if (session != IntPtr.Zero)
             {
                 NativeMethods.fuse_session_unmount(session);
                 NativeMethods.fuse_session_destroy(session);
@@ -154,7 +159,34 @@ public sealed class FuseAsyncSession : IDisposable
 
     private void Init(nint _, nint connectionPointer)
     {
-        var connection = Marshal.PtrToStructure<FuseConnInfo>(connectionPointer);
+        if (NativeFuseLibrary.UsesExtendedAbi)
+        {
+            var connection = Marshal.PtrToStructure<FuseConnInfoV4>(connectionPointer);
+            Negotiate(ref connection);
+            Marshal.StructureToPtr(connection, connectionPointer, false);
+            LogNegotiated(connection.max_read, connection.max_readahead, connection.max_background, connection.congestion_threshold, connection.want);
+            return;
+        }
+
+        var legacyConnection = Marshal.PtrToStructure<FuseConnInfo>(connectionPointer);
+        if (options.MaxRead.HasValue) legacyConnection.max_read = Negotiate(legacyConnection.max_read, options.MaxRead.Value);
+        if (options.MaxReadahead.HasValue) legacyConnection.max_readahead = Negotiate(legacyConnection.max_readahead, options.MaxReadahead.Value);
+        if (options.MaxBackground.HasValue) legacyConnection.max_background = Negotiate(legacyConnection.max_background, options.MaxBackground.Value);
+        if (options.CongestionThreshold.HasValue) legacyConnection.congestion_threshold = Negotiate(legacyConnection.congestion_threshold, options.CongestionThreshold.Value);
+        if (!options.AsyncRead) legacyConnection.want &= ~FuseCapabilities.AsyncRead;
+        if (options.ReaddirPlus) legacyConnection.want |= FuseCapabilities.ReadDirPlus;
+        if (options.ParallelDirectoryOperations) legacyConnection.want |= FuseCapabilities.ParallelDirOps;
+        Marshal.StructureToPtr(legacyConnection, connectionPointer, false);
+        // libfuse validates max_read against the value supplied while parsing
+        // fuse_session_new(). Write the ABI field explicitly as well; this
+        // avoids a platform-specific marshaller/layout discrepancy here.
+        if (options.MaxRead.HasValue)
+            Marshal.WriteInt32(connectionPointer, 12, unchecked((int)legacyConnection.max_read));
+        LogNegotiated(legacyConnection.max_read, legacyConnection.max_readahead, legacyConnection.max_background, legacyConnection.congestion_threshold, legacyConnection.want);
+    }
+
+    private void Negotiate(ref FuseConnInfoV4 connection)
+    {
         if (options.MaxRead.HasValue) connection.max_read = Negotiate(connection.max_read, options.MaxRead.Value);
         if (options.MaxReadahead.HasValue) connection.max_readahead = Negotiate(connection.max_readahead, options.MaxReadahead.Value);
         if (options.MaxBackground.HasValue) connection.max_background = Negotiate(connection.max_background, options.MaxBackground.Value);
@@ -162,14 +194,10 @@ public sealed class FuseAsyncSession : IDisposable
         if (!options.AsyncRead) connection.want &= ~FuseCapabilities.AsyncRead;
         if (options.ReaddirPlus) connection.want |= FuseCapabilities.ReadDirPlus;
         if (options.ParallelDirectoryOperations) connection.want |= FuseCapabilities.ParallelDirOps;
-        Marshal.StructureToPtr(connection, connectionPointer, false);
-        // libfuse validates max_read against the value supplied while parsing
-        // fuse_session_new(). Write the ABI field explicitly as well; this
-        // avoids a platform-specific marshaller/layout discrepancy here.
-        if (options.MaxRead.HasValue)
-            Marshal.WriteInt32(connectionPointer, 12, unchecked((int)connection.max_read));
-        logger.Info($"FUSE3 negotiated: max_read={connection.max_read}, max_readahead={connection.max_readahead}, max_background={connection.max_background}, congestion_threshold={connection.congestion_threshold}, async_read={connection.want.HasFlag(FuseCapabilities.AsyncRead)}, readdirplus={connection.want.HasFlag(FuseCapabilities.ReadDirPlus)}, parallel_dir_ops={connection.want.HasFlag(FuseCapabilities.ParallelDirOps)}");
     }
+
+    private void LogNegotiated(uint maxRead, uint maxReadahead, uint maxBackground, uint congestionThreshold, FuseCapabilities want)
+        => logger.Info($"{NativeFuseLibrary.Target} negotiated: max_read={maxRead}, max_readahead={maxReadahead}, max_background={maxBackground}, congestion_threshold={congestionThreshold}, async_read={want.HasFlag(FuseCapabilities.AsyncRead)}, readdirplus={want.HasFlag(FuseCapabilities.ReadDirPlus)}, parallel_dir_ops={want.HasFlag(FuseCapabilities.ParallelDirOps)}");
 
     private static uint Negotiate(uint kernelValue, uint requested) => kernelValue == 0 ? requested : Math.Min(kernelValue, requested);
 
@@ -522,7 +550,7 @@ public sealed class FuseAsyncSession : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        if (session != 0)
+        if (session != IntPtr.Zero)
         {
             // fuse_session_exit alone does not wake every libfuse 3.10 loop;
             // unmount first so blocked workers receive the connection shutdown.

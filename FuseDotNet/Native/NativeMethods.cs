@@ -22,9 +22,13 @@ internal static class NativeMethods
     public const UnmanagedType UnmanagedStringType = UnmanagedType.LPStr;
 #endif
 
-    // Load the runtime soname directly. The unversioned `libfuse3.so` name is
-    // supplied only by libfuse3-dev and is not present on normal runtimes.
+#if NET5_0_OR_GREATER
+    // NativeFuseLibrary resolves this logical name to a validated .so.4 or
+    // .so.3 runtime target before the first P/Invoke is executed.
+    private const string LIB_FUSE = "libfuse3";
+#else
     private const string LIB_FUSE = "libfuse3.so.3";
+#endif
 
     private const string LIB_C = "libc";
 
@@ -139,4 +143,6 @@ internal static class NativeMethods
 
     [DllImport(LIB_C, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, SetLastError = true)]
     internal static extern nint strerror(int errno);
+
+    static NativeMethods() => NativeFuseLibrary.EnsureLoaded();
 }

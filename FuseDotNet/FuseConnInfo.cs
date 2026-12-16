@@ -83,6 +83,34 @@ public unsafe struct FuseConnInfo
     public fixed uint reserved[22];
 }
 
+/// <summary>libfuse 3.17+ (.so.4) connection layout.</summary>
+/// <remarks>
+/// The public <see cref="FuseConnInfo"/> remains the stable pre-.so.4 contract.
+/// The low-level session uses this ABI-specific layout so the new backing-depth,
+/// extended-capability and request-timeout fields are not mistaken for the old
+/// reserved array.
+/// </remarks>
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+internal unsafe struct FuseConnInfoV4
+{
+    public uint proto_major;
+    public uint proto_minor;
+    public uint max_write;
+    public uint max_read;
+    public uint max_readahead;
+    public FuseCapabilities capable;
+    public FuseCapabilities want;
+    public uint max_background;
+    public uint congestion_threshold;
+    public uint time_gran;
+    public uint max_backing_stack_depth;
+    public uint no_interrupt;
+    public ulong capable_ext;
+    public ulong want_ext;
+    public ushort request_timeout;
+    public fixed ushort reserved[31];
+}
+
 [Flags]
 public enum FuseCapabilities : uint
 {

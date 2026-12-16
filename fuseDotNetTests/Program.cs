@@ -73,13 +73,27 @@ static Task TestNativeAvailability()
         Console.WriteLine("SKIP native libfuse availability: not Linux");
         return Task.CompletedTask;
     }
-    var library = NativeLibrary.Load("libfuse3.so.3");
+    string? target = null;
+    foreach (var candidate in new[] { "libfuse3.so.4", "libfuse3.so.3" })
+    {
+        if (NativeLibrary.TryLoad(candidate, out var probe))
+        {
+            NativeLibrary.Free(probe);
+            target = candidate;
+            break;
+        }
+    }
+    Assert(target != null, "libfuse3.so.4 or libfuse3.so.3 is available");
+    var library = NativeLibrary.Load(target!);
     try
     {
         foreach (var symbol in new[] { "fuse_session_new", "fuse_session_mount", "fuse_session_loop_mt", "fuse_session_unmount", "fuse_session_destroy", "fuse_reply_buf", "fuse_reply_err" })
             Assert(NativeLibrary.TryGetExport(library, symbol, out _), $"libfuse exports {symbol}");
     }
     finally { NativeLibrary.Free(library); }
+    Console.WriteLine($"  native target={target}");
+    using (var session = new FuseAsyncSession(new ProbeOperations(), new[] { "fuseDotNetTests", "/tmp/fuseDotNetTests" }))
+        Console.WriteLine("  managed libfuse resolver initialized");
     return Task.CompletedTask;
 }
 
@@ -115,4 +129,21 @@ sealed class ThrowingOperations
 {
     public ValueTask<AsyncFuseReadResult> ReadAsync(ReadOnlyMemory<byte> _, AsyncFuseFileHandle __, Memory<byte> ___, long ____, FuseFileInfo _____, CancellationToken ______)
         => throw new IOException("simulated backend failure");
+}
+
+sealed class ProbeOperations : IAsyncFuseOperations
+{
+    public ValueTask<AsyncFuseEntry?> LookupAsync(ReadOnlyMemory<byte> path, CancellationToken cancellationToken) => new((AsyncFuseEntry?)null);
+    public ValueTask<AsyncFuseReadResult> GetAttrAsync(ReadOnlyMemory<byte> path, Memory<byte> statBuffer, CancellationToken cancellationToken) => new(AsyncFuseReadResult.Success(0));
+    public ValueTask<PosixResult> OpenAsync(ReadOnlyMemory<byte> path, AsyncFuseFileHandle handle, FuseFileInfo fileInfo, CancellationToken cancellationToken) => new(PosixResult.Success);
+    public ValueTask<AsyncFuseReadResult> ReadAsync(ReadOnlyMemory<byte> path, AsyncFuseFileHandle handle, Memory<byte> buffer, long offset, FuseFileInfo fileInfo, CancellationToken cancellationToken) => new(AsyncFuseReadResult.Success(0));
+    public ValueTask<IReadOnlyList<FuseDirEntry>> ReadDirAsync(ReadOnlyMemory<byte> path, AsyncFuseFileHandle handle, long offset, FuseReadDirFlags flags, CancellationToken cancellationToken) => new(Array.Empty<FuseDirEntry>());
+    public ValueTask<PosixResult> ReleaseAsync(ReadOnlyMemory<byte> path, AsyncFuseFileHandle handle, FuseFileInfo fileInfo, CancellationToken cancellationToken) => new(PosixResult.Success);
+    public ValueTask<AsyncFuseCreateResult> CreateAsync(ReadOnlyMemory<byte> path, int mode, AsyncFuseFileHandle handle, FuseFileInfo fileInfo, CancellationToken cancellationToken) => new(new AsyncFuseCreateResult(PosixResult.ENOSYS));
+    public ValueTask<AsyncFuseCreateResult> MkDirAsync(ReadOnlyMemory<byte> path, int mode, CancellationToken cancellationToken) => new(new AsyncFuseCreateResult(PosixResult.ENOSYS));
+    public ValueTask<AsyncFuseReadResult> WriteAsync(ReadOnlyMemory<byte> path, AsyncFuseFileHandle handle, ReadOnlyMemory<byte> buffer, long offset, FuseFileInfo fileInfo, CancellationToken cancellationToken) => new(AsyncFuseReadResult.Error(PosixResult.ENOSYS));
+    public ValueTask<PosixResult> UnlinkAsync(ReadOnlyMemory<byte> path, CancellationToken cancellationToken) => new(PosixResult.ENOSYS);
+    public ValueTask<PosixResult> RenameAsync(ReadOnlyMemory<byte> path, ReadOnlyMemory<byte> newPath, FuseRenameFlags flags, CancellationToken cancellationToken) => new(PosixResult.ENOSYS);
+    public ValueTask<PosixResult> TruncateAsync(ReadOnlyMemory<byte> path, long size, CancellationToken cancellationToken) => new(PosixResult.ENOSYS);
+    public void Dispose() { }
 }

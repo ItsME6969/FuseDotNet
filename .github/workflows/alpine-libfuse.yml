@@ -1,0 +1,24 @@
+name: Alpine libfuse SONAME tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - 'FuseDotNet/**'
+      - 'fuseDotNetTests/**'
+      - 'Tests/Alpine/**'
+      - 'Directory.Build.props'
+      - '.github/workflows/alpine-libfuse.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  alpine:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Test Alpine libfuse .so.3 and .so.4 runtimes
+        run: sh Tests/Alpine/run.sh

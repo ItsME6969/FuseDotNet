@@ -24,6 +24,8 @@ internal sealed class FuseLowLevelOperations
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Rename(nint request, ulong parent, nint name, ulong newParent, nint newName, uint flags);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Truncate(nint request, ulong inode, long size, nint fileInfo);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Write(nint request, ulong inode, nint buffer, nuint size, long offset, nint fileInfo);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void TmpFile(nint request, ulong parent, uint mode, nint fileInfo);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void StatX(nint request, ulong inode, int flags, int mask, nint fileInfo);
 
     public Init? init;
     public Destroy? destroy;
@@ -69,4 +71,10 @@ internal sealed class FuseLowLevelOperations
     public nint readdirplus;
     public nint copy_file_range;
     public nint lseek;
+    // Appended by libfuse 3.17 and present in the .so.4 ABI. These remain
+    // null because FuseDotNet does not expose tmpfile/statx yet.
+    public TmpFile? tmpfile;
+    public StatX? statx;
+
+    internal static int LegacySize => (int)Marshal.OffsetOf<FuseLowLevelOperations>(nameof(tmpfile));
 }
