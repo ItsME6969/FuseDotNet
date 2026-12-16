@@ -96,8 +96,11 @@ open backing-file descriptor; libfuse imports it into the FUSE connection and
 the wrapper places the resulting backing ID into the `.so.4` file-info ABI. The
 implementation remains responsible for closing its descriptor after the
 callback and for keeping its managed handle state consistent through release.
-If the kernel, runtime library, or implementation does not support passthrough,
-the open/create request returns `ENOTSUP`.
+Passthrough is best-effort per handle. If the kernel, runtime library, or
+implementation does not support it, or `OpenBackingFileAsync` returns a
+negative descriptor for a remote file, the wrapper logs the fallback and keeps
+the handle on the normal managed asynchronous read path. Passthrough
+unavailability alone does not return `ENOTSUP`.
 
 ### io_uring
 

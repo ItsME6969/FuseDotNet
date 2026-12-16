@@ -286,12 +286,7 @@ public sealed class FuseAsyncSession : IDisposable
                 NativeMethods.fuse_reply_err(request, result.Result == PosixResult.Success ? PosixResult.EIO : result.Result);
                 return;
             }
-            if (!await TryEnablePassthroughAsync(request, path, handle, info, infoPointer).ConfigureAwait(false))
-            {
-                handle.Dispose();
-                NativeMethods.fuse_reply_err(request, PosixResult.ENOTSUP);
-                return;
-            }
+            await TryEnablePassthroughAsync(request, path, handle, info, infoPointer).ConfigureAwait(false);
             inodes.Register(result.Entry.Inode, path, result.Entry.Stat.st_mode.HasFlag(PosixFileMode.Directory));
             Marshal.StructureToPtr(info, infoPointer, false);
             var entry = AllocateEntry(result.Entry);
@@ -421,12 +416,7 @@ public sealed class FuseAsyncSession : IDisposable
             if (options.KeepCache)
                 fileInfo.options |= FuseFileInfoOptions.keep_cache;
             Marshal.StructureToPtr(fileInfo, fileInfoPointer, false);
-            if (!await TryEnablePassthroughAsync(request, path, handle, fileInfo, fileInfoPointer).ConfigureAwait(false))
-            {
-                handle.Dispose();
-                NativeMethods.fuse_reply_err(request, PosixResult.ENOTSUP);
-                return;
-            }
+            await TryEnablePassthroughAsync(request, path, handle, fileInfo, fileInfoPointer).ConfigureAwait(false);
             NativeMethods.fuse_reply_open(request, fileInfoPointer);
         }
         catch (Exception ex)
@@ -560,25 +550,39 @@ public sealed class FuseAsyncSession : IDisposable
         finally { handle.Dispose(); }
     }
 
-    private async ValueTask<bool> TryEnablePassthroughAsync(nint request, string path, AsyncFuseFileHandle handle, FuseFileInfo fileInfo, nint fileInfoPointer)
+    private async ValueTask TryEnablePassthroughAsync(nint request, string path, AsyncFuseFileHandle handle, FuseFileInfo fileInfo, nint fileInfoPointer)
     {
         if (!options.EnablePassthrough)
-            return true;
+            return;
         if (!NativeFuseLibrary.UsesExtendedAbi || !NativeFuseLibrary.HasExport("fuse_passthrough_open") || !NativeFuseLibrary.HasExport("fuse_passthrough_close"))
-            return false;
+        {
+            logger.Debug($"Passthrough unavailable for '{path}'; using managed async reads.");
+            return;
+        }
         if (operations is not IAsyncFusePassthroughOperations passthrough)
-            return false;
+        {
+            logger.Debug($"Passthrough provider unavailable for '{path}'; using managed async reads.");
+            return;
+        }
 
         var fileDescriptor = await passthrough.OpenBackingFileAsync(Encoding.UTF8.GetBytes(path), handle, fileInfo, handle.CancellationToken).ConfigureAwait(false);
+        if (fileDescriptor < 0)
+        {
+            logger.Debug($"No local passthrough descriptor for '{path}'; using managed async reads.");
+            return;
+        }
+
         var backingId = NativeMethods.fuse_passthrough_open(request, fileDescriptor);
         if (backingId <= 0)
-            return false;
+        {
+            logger.Debug($"Passthrough import unavailable for '{path}'; using managed async reads.");
+            return;
+        }
 
         handle.PassthroughBackingId = backingId;
         // libfuse 3.17+ places backing_id at offset 36. The stable managed
         // prefix remains 40 bytes, so write the ABI tail through the callback view.
         Marshal.WriteInt32(fileInfoPointer, 36, backingId);
-        return true;
     }
 
     private void ReplyBuffer(nint request, byte[] buffer, int length, nint address)
