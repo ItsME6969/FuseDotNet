@@ -68,6 +68,11 @@ in parallel and copy each result into the supplied buffer before returning.
 | `KeepCache` | Requests retention of cached file data across close/open. |
 | `DirectIo` | Requests direct I/O for opened files. |
 | `AllowOther` | Adds libfuse's `allow_other` mount option. |
+| `EnablePassthrough` | Enables opt-in kernel passthrough for implementations of `IAsyncFusePassthroughOperations`; requires `.so.4`, kernel support, and a backing descriptor. |
+| `UseBufferVectors` | Replies with `fuse_reply_iov` for pooled read/readdir buffers. This avoids flattening multiple managed segments, but does not by itself make managed memory kernel-zero-copy. |
+| `EnableIoUring` | Adds libfuse's `io_uring` transport option and negotiates `FUSE_CAP_OVER_IO_URING`; requires `.so.4`, a libfuse build with io_uring, and kernel support. |
+| `IoUringQueueDepth` | Optional `io_uring` queue depth. |
+| `IoUringBufferPool` | Requests libfuse's kernel-managed io_uring buffer pool. |
 | `UnmountTimeout` | Reserved for managed lifecycle integrations that need a bounded unmount wait. |
 
 The session removes the final mount-point argument before calling
@@ -81,6 +86,27 @@ options and the mount point.
 libfuse session ABI field. This is required by libfuse3 versions that validate
 that the value negotiated by `init` matches the value supplied during session
 creation.
+
+### Passthrough
+
+Passthrough is deliberately opt-in. An implementation enables
+`FuseAsyncOptions.EnablePassthrough` and implements
+`IAsyncFusePassthroughOperations.OpenBackingFileAsync`. The callback returns an
+open backing-file descriptor; libfuse imports it into the FUSE connection and
+the wrapper places the resulting backing ID into the `.so.4` file-info ABI. The
+implementation remains responsible for closing its descriptor after the
+callback and for keeping its managed handle state consistent through release.
+If the kernel, runtime library, or implementation does not support passthrough,
+the open/create request returns `ENOTSUP`.
+
+### io_uring
+
+`EnableIoUring` is not a fallback transport: it must be enabled by the FUSE
+kernel module and accepted by libfuse. On Linux this normally requires
+`/sys/module/fuse/parameters/enable_uring=1`; libfuse also requires the
+`io_uring` mount option and negotiates `FUSE_CAP_OVER_IO_URING`. A failed
+negotiation is reported in the session log and should be treated as a mount
+qualification failure, not silently assumed to be active.
 
 ## Lifecycle
 

@@ -89,6 +89,11 @@ static Task TestNativeAvailability()
     {
         foreach (var symbol in new[] { "fuse_session_new", "fuse_session_mount", "fuse_session_loop_mt", "fuse_session_unmount", "fuse_session_destroy", "fuse_reply_buf", "fuse_reply_err" })
             Assert(NativeLibrary.TryGetExport(library, symbol, out _), $"libfuse exports {symbol}");
+        if (target == "libfuse3.so.4")
+        {
+            Assert(NativeLibrary.TryGetExport(library, "fuse_passthrough_open", out _), "libfuse .so.4 exports passthrough open");
+            Assert(NativeLibrary.TryGetExport(library, "fuse_passthrough_close", out _), "libfuse .so.4 exports passthrough close");
+        }
     }
     finally { NativeLibrary.Free(library); }
     Console.WriteLine($"  native target={target}");

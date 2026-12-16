@@ -10,6 +10,8 @@ public sealed class AsyncFuseFileHandle : IDisposable
     private readonly CancellationToken token;
     private int released;
 
+    internal int PassthroughBackingId { get; set; }
+
     public AsyncFuseFileHandle(object? state = null)
     {
         State = state;

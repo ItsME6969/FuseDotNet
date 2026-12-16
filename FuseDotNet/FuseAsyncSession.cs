@@ -105,6 +105,17 @@ public sealed class FuseAsyncSession : IDisposable
         {
             argv.Add("-oallow_other");
         }
+        if (options.EnableIoUring)
+        {
+            if (!NativeFuseLibrary.UsesExtendedAbi)
+                throw new PlatformNotSupportedException("io_uring transport requires validated libfuse3.so.4.");
+            if (!argv.Any(static x => x == "io_uring" || x == "-oio_uring"))
+                argv.Add("-oio_uring");
+            if (options.IoUringQueueDepth.HasValue)
+                argv.Add($"-oio_uring_q_depth={options.IoUringQueueDepth.Value}");
+            if (options.IoUringBufferPool)
+                argv.Add("-oio_uring_bufpool");
+        }
 
         nint[] strings = argv.Select(Fuse.StringToCoTaskMemUTF8).ToArray();
         nint vector = Marshal.AllocHGlobal(IntPtr.Size * strings.Length);
@@ -164,7 +175,12 @@ public sealed class FuseAsyncSession : IDisposable
             var connection = Marshal.PtrToStructure<FuseConnInfoV4>(connectionPointer);
             Negotiate(ref connection);
             Marshal.StructureToPtr(connection, connectionPointer, false);
-            LogNegotiated(connection.max_read, connection.max_readahead, connection.max_background, connection.congestion_threshold, connection.want);
+            if (options.EnablePassthrough && connection.capable.HasFlag(FuseCapabilities.Passthrough))
+                connection.want |= FuseCapabilities.Passthrough;
+            if (options.EnableIoUring && ((FuseExtendedCapabilities)connection.capable_ext).HasFlag(FuseExtendedCapabilities.OverIoUring))
+                connection.want_ext |= (ulong)FuseExtendedCapabilities.OverIoUring;
+            Marshal.StructureToPtr(connection, connectionPointer, false);
+            LogNegotiated(connection.max_read, connection.max_readahead, connection.max_background, connection.congestion_threshold, connection.want, connection.want_ext);
             return;
         }
 
@@ -182,7 +198,7 @@ public sealed class FuseAsyncSession : IDisposable
         // avoids a platform-specific marshaller/layout discrepancy here.
         if (options.MaxRead.HasValue)
             Marshal.WriteInt32(connectionPointer, 12, unchecked((int)legacyConnection.max_read));
-        LogNegotiated(legacyConnection.max_read, legacyConnection.max_readahead, legacyConnection.max_background, legacyConnection.congestion_threshold, legacyConnection.want);
+        LogNegotiated(legacyConnection.max_read, legacyConnection.max_readahead, legacyConnection.max_background, legacyConnection.congestion_threshold, legacyConnection.want, 0);
     }
 
     private void Negotiate(ref FuseConnInfoV4 connection)
@@ -196,8 +212,8 @@ public sealed class FuseAsyncSession : IDisposable
         if (options.ParallelDirectoryOperations) connection.want |= FuseCapabilities.ParallelDirOps;
     }
 
-    private void LogNegotiated(uint maxRead, uint maxReadahead, uint maxBackground, uint congestionThreshold, FuseCapabilities want)
-        => logger.Info($"{NativeFuseLibrary.Target} negotiated: max_read={maxRead}, max_readahead={maxReadahead}, max_background={maxBackground}, congestion_threshold={congestionThreshold}, async_read={want.HasFlag(FuseCapabilities.AsyncRead)}, readdirplus={want.HasFlag(FuseCapabilities.ReadDirPlus)}, parallel_dir_ops={want.HasFlag(FuseCapabilities.ParallelDirOps)}");
+    private void LogNegotiated(uint maxRead, uint maxReadahead, uint maxBackground, uint congestionThreshold, FuseCapabilities want, ulong wantExt)
+        => logger.Info($"{NativeFuseLibrary.Target} negotiated: max_read={maxRead}, max_readahead={maxReadahead}, max_background={maxBackground}, congestion_threshold={congestionThreshold}, async_read={want.HasFlag(FuseCapabilities.AsyncRead)}, readdirplus={want.HasFlag(FuseCapabilities.ReadDirPlus)}, parallel_dir_ops={want.HasFlag(FuseCapabilities.ParallelDirOps)}, passthrough={want.HasFlag(FuseCapabilities.Passthrough)}, io_uring={((FuseExtendedCapabilities)wantExt).HasFlag(FuseExtendedCapabilities.OverIoUring)}");
 
     private static uint Negotiate(uint kernelValue, uint requested) => kernelValue == 0 ? requested : Math.Min(kernelValue, requested);
 
@@ -270,10 +286,16 @@ public sealed class FuseAsyncSession : IDisposable
                 NativeMethods.fuse_reply_err(request, result.Result == PosixResult.Success ? PosixResult.EIO : result.Result);
                 return;
             }
+            if (!await TryEnablePassthroughAsync(request, path, handle, info, infoPointer).ConfigureAwait(false))
+            {
+                handle.Dispose();
+                NativeMethods.fuse_reply_err(request, PosixResult.ENOTSUP);
+                return;
+            }
             inodes.Register(result.Entry.Inode, path, result.Entry.Stat.st_mode.HasFlag(PosixFileMode.Directory));
             Marshal.StructureToPtr(info, infoPointer, false);
             var entry = AllocateEntry(result.Entry);
-            try { NativeMethods.fuse_reply_create(request, entry, ref info); }
+            try { NativeMethods.fuse_reply_create(request, entry, infoPointer); }
             finally { Marshal.FreeHGlobal(entry); }
         }
         catch (Exception ex) { handle.Dispose(); ReplyException(request, ex, "create"); }
@@ -399,7 +421,13 @@ public sealed class FuseAsyncSession : IDisposable
             if (options.KeepCache)
                 fileInfo.options |= FuseFileInfoOptions.keep_cache;
             Marshal.StructureToPtr(fileInfo, fileInfoPointer, false);
-            NativeMethods.fuse_reply_open(request, ref fileInfo);
+            if (!await TryEnablePassthroughAsync(request, path, handle, fileInfo, fileInfoPointer).ConfigureAwait(false))
+            {
+                handle.Dispose();
+                NativeMethods.fuse_reply_err(request, PosixResult.ENOTSUP);
+                return;
+            }
+            NativeMethods.fuse_reply_open(request, fileInfoPointer);
         }
         catch (Exception ex)
         {
@@ -438,7 +466,7 @@ public sealed class FuseAsyncSession : IDisposable
                 return;
             }
             var pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
-            try { NativeMethods.fuse_reply_buf(request, pinned.AddrOfPinnedObject(), (nuint)result.BytesRead); }
+            try { ReplyBuffer(request, buffer, result.BytesRead, pinned.AddrOfPinnedObject()); }
             finally { pinned.Free(); }
         }
         catch (OperationCanceledException) { NativeMethods.fuse_reply_err(request, PosixResult.EINTR); }
@@ -459,7 +487,7 @@ public sealed class FuseAsyncSession : IDisposable
 
         var fileInfo = Marshal.PtrToStructure<FuseFileInfo>(fileInfoPointer);
         fileInfo.Context = 0;
-        NativeMethods.fuse_reply_open(request, ref fileInfo);
+        NativeMethods.fuse_reply_open(request, fileInfoPointer);
     }
 
     private void ReleaseDir(nint request, ulong _, nint __)
@@ -499,7 +527,7 @@ public sealed class FuseAsyncSession : IDisposable
             finally { pinnedBuffer.Free(); }
             logger.Info($"FUSE readdir reply inode={inode} requested={size} entries={entries.Count} bytes={used}");
             var pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
-            try { NativeMethods.fuse_reply_buf(request, pinned.AddrOfPinnedObject(), (nuint)used); }
+            try { ReplyBuffer(request, buffer, used, pinned.AddrOfPinnedObject()); }
             finally { pinned.Free(); }
         }
         catch (Exception ex) { ReplyException(request, ex, "readdir"); }
@@ -521,9 +549,53 @@ public sealed class FuseAsyncSession : IDisposable
 
     private async Task CompleteReleaseAsync(nint request, FuseFileInfo fileInfo, AsyncFuseFileHandle handle, string path)
     {
-        try { NativeMethods.fuse_reply_err(request, await operations.ReleaseAsync(Encoding.UTF8.GetBytes(path), handle, fileInfo, CancellationToken.None).ConfigureAwait(false)); }
+        try
+        {
+            var result = await operations.ReleaseAsync(Encoding.UTF8.GetBytes(path), handle, fileInfo, CancellationToken.None).ConfigureAwait(false);
+            if (handle.PassthroughBackingId != 0 && NativeMethods.fuse_passthrough_close(request, handle.PassthroughBackingId) < 0)
+                result = PosixResult.EIO;
+            NativeMethods.fuse_reply_err(request, result);
+        }
         catch (Exception ex) { ReplyException(request, ex, "release"); }
         finally { handle.Dispose(); }
+    }
+
+    private async ValueTask<bool> TryEnablePassthroughAsync(nint request, string path, AsyncFuseFileHandle handle, FuseFileInfo fileInfo, nint fileInfoPointer)
+    {
+        if (!options.EnablePassthrough)
+            return true;
+        if (!NativeFuseLibrary.UsesExtendedAbi || !NativeFuseLibrary.HasExport("fuse_passthrough_open") || !NativeFuseLibrary.HasExport("fuse_passthrough_close"))
+            return false;
+        if (operations is not IAsyncFusePassthroughOperations passthrough)
+            return false;
+
+        var fileDescriptor = await passthrough.OpenBackingFileAsync(Encoding.UTF8.GetBytes(path), handle, fileInfo, handle.CancellationToken).ConfigureAwait(false);
+        var backingId = NativeMethods.fuse_passthrough_open(request, fileDescriptor);
+        if (backingId <= 0)
+            return false;
+
+        handle.PassthroughBackingId = backingId;
+        // libfuse 3.17+ places backing_id at offset 36. The stable managed
+        // prefix remains 40 bytes, so write the ABI tail through the callback view.
+        Marshal.WriteInt32(fileInfoPointer, 36, backingId);
+        return true;
+    }
+
+    private void ReplyBuffer(nint request, byte[] buffer, int length, nint address)
+    {
+        if (!options.UseBufferVectors)
+        {
+            NativeMethods.fuse_reply_buf(request, address, (nuint)length);
+            return;
+        }
+
+        var vector = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMethods.FuseIovec>());
+        try
+        {
+            Marshal.StructureToPtr(new NativeMethods.FuseIovec { Base = address, Length = (nuint)length }, vector, false);
+            NativeMethods.fuse_reply_iov(request, vector, 1);
+        }
+        finally { Marshal.FreeHGlobal(vector); }
     }
 
     private static nint AllocateEntry(AsyncFuseEntry entry)

@@ -72,7 +72,7 @@ session.Start();
 await session.WaitForExitAsync();
 ```
 
-See [`docs/async-low-level.md`](docs/async-low-level.md) for the callback contract, negotiation settings, cache invalidation/inotify distinction, lifecycle rules, and validation commands.
+See [`docs/async-low-level.md`](docs/async-low-level.md) for the callback contract, negotiation settings, optional passthrough and io_uring APIs, buffer-vector replies, cache invalidation/inotify distinction, lifecycle rules, and validation commands.
 
 ## Rename flags and initialization configuration
 

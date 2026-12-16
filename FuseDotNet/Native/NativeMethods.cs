@@ -47,6 +47,13 @@ internal static class NativeMethods
         public uint max_idle_threads;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FuseIovec
+    {
+        public nint Base;
+        public nuint Length;
+    }
+
     [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern nint fuse_session_new(ref FuseArgs args, FuseLowLevelOperations operations, nint operationsSize, nint userdata);
 
@@ -69,13 +76,13 @@ internal static class NativeMethods
     internal static extern int fuse_reply_err(nint request, int error);
 
     [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    internal static extern int fuse_reply_open(nint request, ref FuseFileInfo fileInfo);
+    internal static extern int fuse_reply_open(nint request, nint fileInfo);
 
     [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int fuse_reply_entry(nint request, nint entry);
 
     [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    internal static extern int fuse_reply_create(nint request, nint entry, ref FuseFileInfo fileInfo);
+    internal static extern int fuse_reply_create(nint request, nint entry, nint fileInfo);
 
     [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int fuse_reply_write(nint request, nuint count);
@@ -85,6 +92,15 @@ internal static class NativeMethods
 
     [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int fuse_reply_buf(nint request, nint buffer, nuint size);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_reply_iov(nint request, nint iov, int count);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_passthrough_open(nint request, int fileDescriptor);
+
+    [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int fuse_passthrough_close(nint request, int backingId);
 
     [DllImport(LIB_FUSE, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void fuse_reply_none(nint request);

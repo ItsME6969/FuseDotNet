@@ -28,6 +28,7 @@ internal static class NativeFuseLibrary
         "fuse_reply_write",
         "fuse_reply_attr",
         "fuse_reply_buf",
+        "fuse_reply_iov",
         "fuse_reply_none",
         "fuse_add_direntry",
         "fuse_lowlevel_notify_inval_inode",
@@ -55,6 +56,16 @@ internal static class NativeFuseLibrary
     internal static string Target => Abi == NativeFuseAbi.So4 ? "libfuse3.so.4" : "libfuse3.so.3";
 
     internal static bool UsesExtendedAbi => Abi == NativeFuseAbi.So4;
+
+    internal static bool HasExport(string name)
+    {
+#if NET5_0_OR_GREATER
+        EnsureLoadedCore();
+        return NativeLibrary.TryGetExport(handle, name, out _);
+#else
+        return false;
+#endif
+    }
 
     internal static void EnsureLoaded()
     {
@@ -119,6 +130,7 @@ internal static class NativeFuseLibrary
     internal static NativeFuseAbi Abi => NativeFuseAbi.So3;
     internal static string Target => "libfuse3.so.3";
     internal static bool UsesExtendedAbi => false;
+    internal static bool HasExport(string name) => false;
     internal static void EnsureLoaded() { }
 #endif
 }

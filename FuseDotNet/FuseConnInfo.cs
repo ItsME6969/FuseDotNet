@@ -136,4 +136,11 @@ public enum FuseCapabilities : uint
     CacheSymlinks = 1 << 23,
     NoOpenDirSupport = 1 << 24,
     ExplicitInvalData = 1 << 25,
+    Passthrough = 1 << 29,
+}
+
+[Flags]
+internal enum FuseExtendedCapabilities : ulong
+{
+    OverIoUring = 1UL << 31,
 }
