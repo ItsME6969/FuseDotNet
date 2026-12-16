@@ -362,7 +362,7 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
             }
 
             options?.Apply(ref fuse_conn_info);
-            logger.Info($"high-level FUSE negotiated: max_read={fuse_conn_info.max_read}, max_readahead={fuse_conn_info.max_readahead}, max_background={fuse_conn_info.max_background}, congestion_threshold={fuse_conn_info.congestion_threshold}, async_read={fuse_conn_info.want.HasFlag(FuseCapabilities.AsyncRead)}");
+            logger.Info($"high-level FUSE negotiated: max_read={fuse_conn_info.max_read}, max_write={fuse_conn_info.max_write}, max_readahead={fuse_conn_info.max_readahead}, max_background={fuse_conn_info.max_background}, congestion_threshold={fuse_conn_info.congestion_threshold}, async_read={fuse_conn_info.want.HasFlag(FuseCapabilities.AsyncRead)}");
 
             FuseNotifications.AttachFromCallback();
 

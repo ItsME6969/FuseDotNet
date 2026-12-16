@@ -102,7 +102,7 @@ await service.WaitForExitAsync();
 ```
 
 The overload forwards the logger and `FuseHighLevelOptions` to the high-level
-mount API. It supplies the read limit as a libfuse mount option and applies
+mount API. It supplies the read and write limits as libfuse mount options and applies
 the read, readahead, background-request and congestion limits during
 initialization. Queue limits are requests selected by the filesystem rather
 than caps taken from libfuse's conservative initial defaults; the kernel may

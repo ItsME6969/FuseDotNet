@@ -9,6 +9,9 @@ public sealed class FuseHighLevelOptions
     /// <summary>Requested maximum read size. The kernel/libfuse value wins when lower.</summary>
     public uint? MaxRead { get; set; }
 
+    /// <summary>Requested maximum write buffer size used to negotiate large FUSE requests.</summary>
+    public uint? MaxWrite { get; set; }
+
     /// <summary>Requested maximum kernel readahead size.</summary>
     public uint? MaxReadahead { get; set; }
 
@@ -25,6 +28,7 @@ public sealed class FuseHighLevelOptions
     public static FuseHighLevelOptions ForHighThroughput() => new()
     {
         MaxRead = 1024 * 1024,
+        MaxWrite = 1024 * 1024,
         MaxReadahead = 1024 * 1024,
         MaxBackground = 64,
         CongestionThreshold = 48
@@ -33,6 +37,7 @@ public sealed class FuseHighLevelOptions
     internal void Apply(ref FuseConnInfo connection)
     {
         if (MaxRead.HasValue) connection.max_read = Negotiate(connection.max_read, MaxRead.Value);
+        if (MaxWrite.HasValue) connection.max_write = MaxWrite.Value;
         // libfuse initializes this field from its conservative default before
         // invoking the filesystem. That value is a starting point, not a
         // negotiated upper bound; the requested value must be allowed to
@@ -59,7 +64,7 @@ public sealed class FuseHighLevelOptions
 
     internal void Validate()
     {
-        if (MaxRead is 0 or < 0 || MaxReadahead is 0 or < 0 || MaxBackground is 0 or < 0 || CongestionThreshold is 0 or < 0)
+        if (MaxRead is 0 or < 0 || MaxWrite is 0 or < 0 || MaxReadahead is 0 or < 0 || MaxBackground is 0 or < 0 || CongestionThreshold is 0 or < 0)
             throw new ArgumentOutOfRangeException(nameof(FuseHighLevelOptions), "FUSE negotiation values must be positive.");
     }
 
