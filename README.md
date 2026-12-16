@@ -86,6 +86,30 @@ Filesystems can optionally implement `IFuseRenameWithFlags` and/or `IFuseInitWit
 
 [FuseService](https://github.com/LTRData/FuseDotNet/blob/master/FuseDotNet/FuseService.cs) hosts an operations instance on a long-running task. Pass foreground arguments with the mount point last.
 
+The service keeps the original two-argument constructor for compatibility. Use
+the options-aware overload when a hosted high-level mount needs explicit
+negotiation settings or FuseDotNet diagnostics:
+
+```csharp
+using var service = new FuseService(
+    operations,
+    new[] { "MyFileSystem", "-f", "/path/to/mountpoint" },
+    logger,
+    FuseHighLevelOptions.ForHighThroughput());
+
+service.Start();
+await service.WaitForExitAsync();
+```
+
+The overload forwards the logger and `FuseHighLevelOptions` to the high-level
+mount API. It supplies the read limit as a libfuse mount option and applies
+the read, readahead, background-request and congestion limits during
+initialization. Queue limits are requests selected by the filesystem rather
+than caps taken from libfuse's conservative initial defaults; the kernel may
+still clamp them during the FUSE initialization handshake. The high-level
+negotiation line is emitted through the supplied logger during mount
+initialization.
+
 - `Start()` launches the task; it does not wait for the mount to become ready.
 - `WaitForExit()` and `WaitForExitAsync()` wait for completion. Their timeout overloads return whether the task finished; a timeout does not request unmounting.
 - Subscribe to `Error` for failures from the service procedure and `Stopped` for a normal return from the mount call. The service disposes its operations object.

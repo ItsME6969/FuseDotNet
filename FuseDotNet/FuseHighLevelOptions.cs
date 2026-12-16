@@ -33,19 +33,27 @@ public sealed class FuseHighLevelOptions
     internal void Apply(ref FuseConnInfo connection)
     {
         if (MaxRead.HasValue) connection.max_read = Negotiate(connection.max_read, MaxRead.Value);
-        if (MaxReadahead.HasValue) connection.max_readahead = Negotiate(connection.max_readahead, MaxReadahead.Value);
-        if (MaxBackground.HasValue) connection.max_background = Negotiate(connection.max_background, MaxBackground.Value);
-        if (CongestionThreshold.HasValue) connection.congestion_threshold = Negotiate(connection.congestion_threshold, CongestionThreshold.Value);
+        // libfuse initializes this field from its conservative default before
+        // invoking the filesystem. That value is a starting point, not a
+        // negotiated upper bound; the requested value must be allowed to
+        // increase it when the filesystem opts into a larger readahead.
+        if (MaxReadahead.HasValue) connection.max_readahead = MaxReadahead.Value;
+        // These are filesystem-selected queue controls. libfuse initializes
+        // them with conservative defaults, but those values are not an
+        // upper bound; the kernel validates the requested values during the
+        // FUSE_INIT handshake.
+        if (MaxBackground.HasValue) connection.max_background = MaxBackground.Value;
+        if (CongestionThreshold.HasValue) connection.congestion_threshold = CongestionThreshold.Value;
         if (connection.max_background != 0 && connection.congestion_threshold > connection.max_background)
             connection.congestion_threshold = connection.max_background;
     }
 
     internal void AddMountOptions(List<string> arguments)
     {
-        // libfuse currently requires max_read to be supplied during option
-        // parsing as well as through fuse_conn_info. The other connection
-        // values are applied during init and are not mount options on all
-        // supported libfuse versions.
+        // libfuse requires max_read to be supplied during option parsing as
+        // well as through fuse_conn_info. The other connection values are
+        // applied during initialization because this is not accepted as a
+        // mount option by all supported libfuse versions.
         AddOption(arguments, "max_read", MaxRead);
     }
 

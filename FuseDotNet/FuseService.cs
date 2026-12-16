@@ -16,6 +16,21 @@ namespace FuseDotNet;
 #endif
 public class FuseService(IFuseOperations operations, string[] args) : IDisposable
 {
+    private FuseDotNet.Logging.ILogger? mountLogger;
+    private FuseHighLevelOptions? mountOptions;
+
+    /// <summary>Creates a service-style high-level mount with explicit negotiation settings.</summary>
+    public FuseService(
+        IFuseOperations operations,
+        string[] args,
+        FuseDotNet.Logging.ILogger? logger,
+        FuseHighLevelOptions? options)
+        : this(operations, args)
+    {
+        mountLogger = logger;
+        mountOptions = options;
+    }
+
     public event EventHandler? Dismounting;
 
     public event EventHandler? Stopped;
@@ -58,7 +73,7 @@ public class FuseService(IFuseOperations operations, string[] args) : IDisposabl
         {
             ThreadId = Environment.CurrentManagedThreadId;
 
-            Operations.Mount(_args);
+            Operations.Mount(_args, mountLogger, mountOptions);
 
             OnDismounted(EventArgs.Empty);
         }
