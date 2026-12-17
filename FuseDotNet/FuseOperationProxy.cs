@@ -475,13 +475,6 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
 
             var fuse_fill_dir = (delegate* unmanaged[Cdecl]<nint, in byte, void*, long, FuseFillDirFlags, int>)fuse_fill_dir_t;
 
-            if (logger.DebugEnabled)
-            {
-                var pathstr = FuseHelper.GetString(pathPtr);
-
-                logger.Debug($"Filling files for directory '{pathstr}'");
-            }
-
             var stat = stackalloc byte[FuseFileStat.NativeStructSize];
 
             var name = ArrayPool<byte>.Shared.Rent(512);
@@ -490,11 +483,6 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
             {
                 foreach (var file in entries)
                 {
-                    if (logger.DebugEnabled)
-                    {
-                        logger.Debug($"Directory entry: {file}");
-                    }
-
                     file.Stat.MarshalToNative((nint)stat);
 
                     var length = Encoding.UTF8.GetByteCount(file.Name) + 1;  // Extra byte for null terminator
@@ -524,11 +512,6 @@ internal sealed class FuseOperationProxy(IFuseOperations operations, ILogger log
                 {
                     ArrayPool<byte>.Shared.Return(name);
                 }
-            }
-
-            if (logger.DebugEnabled)
-            {
-                logger.Debug($"Finished filling files for directory");
             }
 
             return 0;
